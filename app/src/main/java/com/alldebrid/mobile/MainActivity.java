@@ -126,6 +126,10 @@ public class MainActivity extends Activity {
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
         }
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);   // download progress notification
+        }
 
         handleIntent(getIntent());
         updateReceiver = new BroadcastReceiver() {
@@ -487,6 +491,42 @@ public class MainActivity extends Activity {
                 }
                 sendToJs(id, out);
             });
+        }
+
+        // ---- the app's own download manager (pause / resume / stop) ----
+        @JavascriptInterface
+        public long dlAdd(String url, String filename, String subdir) {
+            return DownloadEngine.get(MainActivity.this).add(url, filename, subdir);
+        }
+
+        @JavascriptInterface
+        public void dlPause(long id) {
+            DownloadEngine.get(MainActivity.this).pause(id);
+        }
+
+        @JavascriptInterface
+        public void dlResume(long id, String newUrl) {
+            DownloadEngine.get(MainActivity.this).resume(id, newUrl);
+        }
+
+        @JavascriptInterface
+        public void dlStop(long id) {
+            DownloadEngine.get(MainActivity.this).stop(id);
+        }
+
+        @JavascriptInterface
+        public void dlRemove(long id) {
+            DownloadEngine.get(MainActivity.this).remove(id);
+        }
+
+        @JavascriptInterface
+        public void dlSetParallel(int n) {
+            DownloadEngine.get(MainActivity.this).setParallel(n);
+        }
+
+        @JavascriptInterface
+        public String dlStatus(String idsJson) {
+            return DownloadEngine.get(MainActivity.this).status(idsJson);
         }
 
         @JavascriptInterface

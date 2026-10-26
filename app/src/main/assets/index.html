@@ -109,6 +109,9 @@ button,.chip,.btn,.item,.mbtn{touch-action:manipulation}
 #lkDev{max-width:320px;width:100%;flex:none}
 @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
 .shake{animation:shake .3s}
+.chip.danger{color:var(--bad);border-color:rgba(251,113,133,.45)}
+.bar i.paused{background:var(--warn)}
+.chip svg{flex:none}
 </style>
 </head>
 <body>
@@ -745,18 +748,31 @@ function showResults(items, title) {
 let dl = store.get('ad_dl', []);
 let dlSeq = Date.now();
 const subdirOf = d => (cfg.folderPerTorrent && d.folder ? [safe(d.folder)].concat(String(d.subPath || '').split('/').filter(Boolean).map(safe)).join('/') : '');
+// states of the phone's download engine (see DownloadEngine.java)
+const ENG = { QUEUED: 0, RUNNING: 1, PAUSED: 2, DONE: 3, FAILED: 4, STOPPED: 5 };
+const SVGI = {
+  pause: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+  play: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M7 4.5L20 12L7 19.5Z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  retry: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>'
+};
+const dlBtn = (a, icon, label, cls) => `<button class="chip ${cls || ''}" data-a="${a}">${SVGI[icon]}&nbsp;${label}</button>`;
+const fmtEta = sec => { sec = Math.round(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s2 = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s2).padStart(2, '0') + ' left'; };
+
 function enqueueDownloads(items) {
   for (const it of items) dl.push({ uid: ++dlSeq, name: it.filename, link: it.link || '', source: it.source || '', folder: it.folder || it.magnet || '', subPath: it.subPath || '', magnetId: it.magnetId || '', size: it.size || 0, t: it.link ? (it.t || Date.now()) : 0, state: 'queued', dmId: null, done: 0, total: it.size || 0, err: '' });
   store.set('ad_dl', dl); toast(items.length + ' file(s) added to the download queue'); pump();
 }
-async function startItem(d) {
+// make sure the link is fresh, then hand the file to the phone's download engine (it keeps going in the background)
+async function prepareItem(d) {
   try {
     if ((!d.link || Date.now() - d.t > 15 * 60 * 1000) && d.source) { const r = await unlock(d.source); d.link = r.link; d.t = Date.now(); if (!d.size) d.size = r.size; }
     if (!d.link) throw new Error('Link not found');
-    if (!window.Android) { window.open(d.link, '_blank'); d.state = 'done'; return; }
-    const id = Android.download(d.link, safe(d.name), subdirOf(d));
-    if (id < 0) throw new Error('Could not start the download (check storage permission)');
-    d.dmId = id; d.state = 'running'; d.lastT = 0; d.speed = 0;
+    if (!window.Android || !Android.dlAdd) { window.open(d.link, '_blank'); d.state = 'done'; return; }
+    const id = Android.dlAdd(d.link, safe(d.name), subdirOf(d));
+    if (id < 0) throw new Error('Could not start the download');
+    d.dmId = id; d.state = 'running'; d.eng = ENG.QUEUED; d.speed = 0; d.pausing = false; d.stopping = false;
   } catch (e) { d.state = 'failed'; d.err = errText(e); }
 }
 async function onDone(d) {
@@ -769,48 +785,71 @@ let pumping = false;
 async function pump() {
   if (pumping) return; pumping = true;
   try {
-    const running = dl.filter(d => d.state === 'running');
-    if (running.length && window.Android) {
-      let st = []; try { st = JSON.parse(Android.downloadStatus(JSON.stringify(running.map(d => d.dmId)))); } catch (e) {}
-      const map = {}; st.forEach(s => { map[s.id] = s; });
-      const now = Date.now();
-      for (const d of running) {
-        const s = map[d.dmId];
-        if (!s) { d.state = 'cancelled'; continue; }
-        if (d.lastT) d.speed = Math.max(0, (s.done - d.lastDone) / ((now - d.lastT) / 1000));
-        d.lastT = now; d.lastDone = s.done; d.done = s.done; if (s.total > 0) d.total = s.total;
-        if (s.status === 8) { d.state = 'done'; d.speed = 0; onDone(d); }
-        else if (s.status === 16) { d.state = 'failed'; d.speed = 0; d.err = 'Download failed (code ' + s.reason + ')'; }
-        else d.sub = s.status === 4 ? 'paused' : '';
+    const A = window.Android;
+    const live = dl.filter(d => (d.state === 'running' || d.state === 'paused') && d.dmId != null);
+    if (live.length && A && A.dlStatus) {
+      let st = []; try { st = JSON.parse(A.dlStatus(JSON.stringify(live.map(d => d.dmId)))); } catch (e) {}
+      const map = {}; st.forEach(x => { map[x.id] = x; });
+      for (const d of live) {
+        const x = map[d.dmId];
+        if (!x) { d.state = 'cancelled'; d.speed = 0; d.pausing = d.stopping = false; continue; }
+        d.done = x.done; if (x.total > 0) d.total = x.total; d.speed = x.speed || 0; d.eng = x.state;
+        if (x.state === ENG.DONE) { d.state = 'done'; d.speed = 0; d.done = d.total || d.done; try { A.dlRemove(d.dmId); } catch (e) {} onDone(d); }
+        else if (x.state === ENG.PAUSED) { d.state = 'paused'; d.speed = 0; d.pausing = false; }
+        else if (x.state === ENG.FAILED) { d.state = 'failed'; d.speed = 0; d.err = x.error || 'Download failed'; d.pausing = d.stopping = false; }
+        else if (x.state === ENG.STOPPED) { d.state = 'cancelled'; d.speed = 0; d.stopping = d.pausing = false; try { A.dlRemove(d.dmId); } catch (e) {} d.dmId = null; }
+        else { d.state = 'running'; }
       }
     }
-    let active = dl.filter(d => d.state === 'running').length;
-    for (const d of dl) { if (active >= cfg.parallel) break; if (d.state !== 'queued') continue; await startItem(d); if (d.state === 'running') active++; }
+    for (const d of dl) { if (d.state === 'queued') await prepareItem(d); }
     store.set('ad_dl', dl);
     if (curTab === 'dl') renderDL();
   } finally { pumping = false; }
 }
-setInterval(() => { if (dl.some(d => d.state === 'running' || d.state === 'queued')) pump(); }, 2000);
+setInterval(() => { if (dl.some(d => d.state === 'running' || d.state === 'queued' || d.pausing || d.stopping)) pump(); }, 1500);
 
 function renderDL() {
   const box = $('#dlList');
   const c = s => dl.filter(d => d.state === s).length;
-  $('#dlStat').textContent = `Running: ${c('running')} · Queued: ${c('queued')} · Done: ${c('done')} · Failed: ${c('failed')}`;
-  const names = { queued: 'Queued', running: 'Downloading', done: 'Completed', failed: 'Failed', cancelled: 'Cancelled' };
+  $('#dlStat').textContent = `Running: ${c('running')} · Paused: ${c('paused')} · Queued: ${c('queued')} · Done: ${c('done')} · Failed: ${c('failed')}`;
   box.innerHTML = dl.slice().reverse().map(d => {
     const pct = d.state === 'done' ? 100 : (d.total > 0 ? Math.min(100, Math.round(100 * d.done / d.total)) : 0);
-    const acts = (d.state === 'running' || d.state === 'queued' ? '<button class="chip" data-a="cancel">✕ Cancel</button>' : '') + (d.state === 'failed' || d.state === 'cancelled' ? '<button class="chip" data-a="retry">↻ Retry</button>' : '') + (d.state !== 'running' && d.state !== 'queued' ? '<button class="chip" data-a="remove">🗑</button>' : '');
-    return `<div class="card dli ${d.state}" data-u="${d.uid}"><div class="t">${esc(d.name)}</div><div class="s">${names[d.state]}${d.state === 'running' || d.state === 'done' ? ' · ' + fmtSize(d.done) + ' / ' + fmtSize(d.total) : ''}${d.speed ? ' · ' + fmtSize(d.speed) + '/s' : ''}${d.sub === 'paused' ? ' · paused' : ''}${d.err ? ' · ' + esc(d.err) : ''}</div><div class="bar"><i style="width:${pct}%"></i></div><div class="row">${acts}</div></div>`;
+    const waiting = d.state === 'running' && d.eng === ENG.QUEUED;
+    let label = { queued: 'Preparing…', running: waiting ? 'Waiting for a free slot' : 'Downloading', paused: 'Paused', done: 'Completed', failed: 'Failed', cancelled: 'Stopped' }[d.state];
+    if (d.pausing && d.state === 'running') label = 'Pausing…';
+    if (d.stopping) label = 'Stopping…';
+    const eta = d.state === 'running' && !waiting && d.speed > 0 && d.total > d.done ? ' · ' + fmtEta((d.total - d.done) / d.speed) : '';
+    let acts = '';
+    if (d.state === 'running' && !waiting && !d.pausing && !d.stopping) acts += dlBtn('pause', 'pause', 'Pause');
+    if (d.state === 'paused') acts += dlBtn('resume', 'play', 'Resume');
+    if ((d.state === 'queued' || d.state === 'running' || d.state === 'paused') && !d.stopping) acts += dlBtn('stop', 'stop', 'Stop', 'danger');
+    if (d.state === 'failed' || d.state === 'cancelled') acts += dlBtn('retry', 'retry', 'Retry');
+    if (d.state === 'done' || d.state === 'failed' || d.state === 'cancelled') acts += dlBtn('remove', 'trash', 'Remove');
+    return `<div class="card dli ${d.state}" data-u="${d.uid}"><div class="t">${esc(d.name)}</div><div class="s">${label}${d.state === 'running' || d.state === 'paused' || d.state === 'done' ? ' · ' + fmtSize(d.done) + ' / ' + fmtSize(d.total) : ''}${d.speed ? ' · ' + fmtSize(d.speed) + '/s' : ''}${eta}${d.err && d.state !== 'done' ? '<br><span style="color:var(--bad)">' + esc(d.err) + '</span>' : ''}</div><div class="bar"><i class="${d.state === 'paused' ? 'paused' : ''}" style="width:${pct}%"></i></div><div class="row">${acts}</div></div>`;
   }).join('') || '<div class="empty">No downloads yet</div>';
+}
+async function retryItem(d) {
+  try {
+    if (d.dmId != null && window.Android && d.state === 'failed') {          // continue the saved part with a fresh link
+      const url = d.source ? (await unlock(d.source)).link : '';
+      Android.dlResume(d.dmId, url);
+      Object.assign(d, { state: 'running', err: '', pausing: false, stopping: false, eng: ENG.QUEUED });
+    } else {
+      Object.assign(d, { state: 'queued', err: '', done: 0, dmId: null, t: 0, speed: 0, pausing: false, stopping: false });
+    }
+  } catch (e) { d.err = errText(e); }
+  store.set('ad_dl', dl); renderDL(); setTimeout(pump, 350);
 }
 $('#dlList').onclick = e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
   const d = dl.find(x => x.uid === +b.closest('.dli').dataset.u); if (!d) return;
-  const a = b.dataset.a;
-  if (a === 'cancel') { if (d.dmId && window.Android) Android.cancelDownload(d.dmId); d.state = 'cancelled'; }
-  else if (a === 'retry') { Object.assign(d, { state: 'queued', err: '', done: 0, dmId: null, t: 0, speed: 0 }); }
-  else if (a === 'remove') dl = dl.filter(x => x !== d);
-  store.set('ad_dl', dl); renderDL(); pump();
+  const a = b.dataset.a, A = window.Android;
+  if (a === 'pause') { if (A && d.dmId != null) A.dlPause(d.dmId); d.pausing = true; }
+  else if (a === 'resume') { if (A && d.dmId != null) A.dlResume(d.dmId, ''); Object.assign(d, { state: 'running', pausing: false, eng: ENG.QUEUED, err: '' }); }
+  else if (a === 'stop') { if (A && d.dmId != null) A.dlStop(d.dmId); if (d.state === 'queued' || d.dmId == null) d.state = 'cancelled'; else d.stopping = true; }
+  else if (a === 'retry') { retryItem(d); return; }
+  else if (a === 'remove') { if (A && d.dmId != null && d.state !== 'done') A.dlRemove(d.dmId); dl = dl.filter(x => x !== d); }
+  store.set('ad_dl', dl); renderDL(); setTimeout(pump, 350);
 };
 $('#dlOpen').onclick = () => { if (window.Android) Android.openDownloads(); else toast('This works only in the app'); };
 $('#dlClr').onclick = () => { dl = dl.filter(d => d.state !== 'done'); store.set('ad_dl', dl); renderDL(); };
@@ -1094,7 +1133,7 @@ function showSettings() {
   const ov = openOverlay('Settings', '<div id="stB"></div>');
   const draw = () => {
     $('#stB', ov).innerHTML = `<div class="card"><h4>Theme</h4><div class="row">${['auto', 'dark', 'light'].map(t => `<button class="chip ${cfg.theme === t ? 'on' : ''}" data-th="${t}">${{ auto: 'Auto (system)', dark: 'Dark', light: 'Light' }[t]}</button>`).join('')}</div></div>
-      <div class="card"><h4>Simultaneous downloads</h4><div class="row">${[1, 2, 3, 4, 5].map(n => `<button class="chip ${cfg.parallel === n ? 'on' : ''}" data-p="${n}">${n}</button>`).join('')}</div><div class="mut">The Android Download Manager handles the rest (resume, notifications).</div></div>
+      <div class="card"><h4>Simultaneous downloads</h4><div class="row">${[1, 2, 3, 4, 5].map(n => `<button class="chip ${cfg.parallel === n ? 'on' : ''}" data-p="${n}">${n}</button>`).join('')}</div><div class="mut">Downloads run in the background; Pause, Resume and Stop are under each file.</div></div>
       <div class="card"><label class="sw" style="margin:0"><input type="checkbox" id="stF" ${cfg.folderPerTorrent ? 'checked' : ''}> Separate folder for each torrent (with subfolders)</label></div>
       <div class="card"><label class="sw" style="margin:0"><input type="checkbox" id="stD" ${cfg.autoDeleteMagnet ? 'checked' : ''}> Delete the torrent from the server after download</label></div>
       <div class="card"><h4>App lock</h4><div class="mut">${lockCfg ? (lockCfg.mode === 'device' ? 'ON: phone lock (fingerprint / PIN / pattern)' : 'ON: app PIN') : 'OFF: anyone who opens the phone can open the app'}</div><div class="row" style="margin-top:10px">${lockCfg ? '<button class="chip" id="stLockNow">Lock now</button><button class="chip" id="stLockChg">Change</button><button class="chip" id="stLockOff">Turn off</button>' : '<button class="btn primary" id="stLockOn">Turn on app lock</button>'}</div></div>
@@ -1103,7 +1142,7 @@ function showSettings() {
       <div class="card"><div class="mut">Files are saved to:<br><b style="color:var(--tx)">Downloads/AllDebrid/</b></div></div>`;
   };
   draw();
-  ov.onclick = e => { const t = e.target; if (t.id === 'stLockOn' || t.id === 'stLockChg') enableLock(draw); else if (t.id === 'stLockOff') disableLock(draw); else if (t.id === 'stLockNow') { closeOverlay(ov); showLock(); } else if (t.id === 'stUpd') { checkUpdate(true); } else if (t.dataset.th) { cfg.theme = t.dataset.th; store.set('ad_cfg', cfg); applyTheme(); draw(); } else if (t.dataset.p) { cfg.parallel = +t.dataset.p; store.set('ad_cfg', cfg); draw(); } };
+  ov.onclick = e => { const t = e.target; if (t.id === 'stLockOn' || t.id === 'stLockChg') enableLock(draw); else if (t.id === 'stLockOff') disableLock(draw); else if (t.id === 'stLockNow') { closeOverlay(ov); showLock(); } else if (t.id === 'stUpd') { checkUpdate(true); } else if (t.dataset.th) { cfg.theme = t.dataset.th; store.set('ad_cfg', cfg); applyTheme(); draw(); } else if (t.dataset.p) { cfg.parallel = +t.dataset.p; if (window.Android && Android.dlSetParallel) Android.dlSetParallel(cfg.parallel); store.set('ad_cfg', cfg); draw(); } };
   ov.onchange = e => { if (e.target.id === 'stClip') cfg.clipDetect = e.target.checked; if (e.target.id === 'stAuto') cfg.autoUpdate = e.target.checked; if (e.target.id === 'stF') cfg.folderPerTorrent = e.target.checked; if (e.target.id === 'stD') cfg.autoDeleteMagnet = e.target.checked; store.set('ad_cfg', cfg); };
 }
 
@@ -1112,8 +1151,8 @@ function showHelp() {
   const log = errLog.slice(-10).reverse().map(esc).join('<br>') || 'No errors recorded.';
   openOverlay('Help / Guide', `<div class="card" style="text-align:center"><img src="logo.png" alt="AllDebrid" style="width:96px;height:96px"><h4 style="margin:6px 0 0">AllDebrid Mobile</h4><div class="mut">${appInfo ? 'Version ' + esc(appInfo.versionName) + ' (build ' + appInfo.versionCode + ')' : ''}</div></div>
   <div class="card"><h4>Getting started</h4><div class="mut">1. Go to More → Account and add your API key (alldebrid.com/apikeys), or use PIN login.<br>2. In the Generate tab, paste links or magnets and tap Generate.<br>3. Tap any file or torrent to open its actions: Download, Stream, Copy link, Share and more.</div></div>
-  <div class="card"><h4>Streaming</h4><div class="mut">Tap ▶ Stream on a premium link or a torrent file to play it in the built-in player.<br>• Double-tap the right / left side of the screen: +10 / -10 seconds.<br>• Swipe up or down on the right side: volume. On the left side: brightness.<br>• Top bar: Chromecast, CC (subtitles, or load your own file), Audio track, Quality, and ⋮ Options (media info, speed, decoder, open in another player). Bottom bar: mute, seek bar and Aspect ratio.<br>• Pinch with two fingers to zoom the picture. The lock icon (bottom left) locks the screen so touches are ignored; tap the screen and press the unlock icon to unlock.<br>• CC > Subtitle style / Subtitle delay (or ⋮ Options): change size, colour, background, edge and shift the timing; you can load .srt, .vtt and .ass files.<br>• The player remembers where you stopped and asks if you want to resume or start over.<br>• Audio (DTS, AC3/E-AC3, TrueHD, FLAC...) and video (H.264, HEVC, VP8, VP9) can be decoded in software, so almost every file plays; on a decoding error the player switches automatically.<br>• Chromecast works best with MP4 (H.264/AAC), WebM and HLS files.</div></div>
-  <div class="card"><h4>Tips</h4><div class="mut">• You can "Share" a link from any app to this app.<br>• Tapping a magnet link in a browser can also open this app.<br>• Check tests whether links are dead or alive without using quota.<br>• Use ☑ Select multiple for bulk actions.<br>• Copy a link or magnet and open the app: it offers to generate it. .torrent files opened from your file manager or browser go straight into the app.<br>• Settings > App lock protects the app with your phone's lock or an app PIN.<br>• More > Usage & quota shows your premium days, host quotas and a 14-day graph.<br>• Downloads use Android's Download Manager: you get notifications and it resumes automatically if the connection drops.</div></div>
+  <div class="card"><h4>Streaming</h4><div class="mut">Tap ▶ Stream on a premium link or a torrent file to play it in the built-in player.<br>• Double-tap the right / left side of the screen: +10 / -10 seconds.<br>• Swipe up or down on the right side: volume. On the left side: brightness.<br>• Top bar: Chromecast, CC (subtitles, or load your own file), Audio track, Quality, and ⋮ Options (media info, speed, decoder, open in another player). Bottom bar: mute, seek bar and Aspect ratio.<br>• Pinch with two fingers to zoom the picture. The lock icon (bottom left) locks the screen so touches are ignored; tap the screen and press the unlock icon to unlock.<br>• CC > Subtitle style / Subtitle delay (or ⋮ Options): change size, colour, background, edge and shift the timing; you can load .srt, .vtt and .ass files.<br>• The player remembers where you stopped and asks if you want to resume or start over.<br>• Audio (DTS, AC3/E-AC3, TrueHD, FLAC...) and video (H.264, HEVC, VP8, VP9) can be decoded in software, so almost every file plays; on a decoding error the player switches automatically.<br>• Chromecast gets the original file, unchanged. The Chromecast model decides the quality: older models show 1080p at most (4K files look softer) and cannot play HEVC; Chromecast Ultra / Google TV can show 4K. 4K files play on the phone with the hardware decoder when it supports them; pinch to zoom.</div></div>
+  <div class="card"><h4>Tips</h4><div class="mut">• You can "Share" a link from any app to this app.<br>• Tapping a magnet link in a browser can also open this app.<br>• Check tests whether links are dead or alive without using quota.<br>• Use ☑ Select multiple for bulk actions.<br>• Copy a link or magnet and open the app: it offers to generate it. .torrent files opened from your file manager or browser go straight into the app.<br>• Settings > App lock protects the app with your phone's lock or an app PIN.<br>• More > Usage & quota shows your premium days, host quotas and a 14-day graph.<br>• Downloads run in the background with a progress notification. Under each file you can Pause, Resume or Stop it; if the connection drops it continues by itself, and paused downloads are still there after you close the app.</div></div>
   <div class="card"><h4>Please note</h4><div class="mut">Direct links expire after a while; the app creates a fresh one when you download or play from History. Never share your API key with anyone.</div></div>
   <div class="card"><h4>Error log</h4><div class="mut" style="word-break:break-all">${log}</div></div>`);
 }
@@ -1297,6 +1336,7 @@ async function showUsage() {
 
 /* ================= init ================= */
 applyTheme(); updateBadge(); updateCounts(); renderDL(); pump();
+if (window.Android && Android.dlSetParallel) Android.dlSetParallel(cfg.parallel);
 if (lockCfg) { showLock(); setSecure(); }
 setTimeout(checkClipboard, 2500);
 if (!getKey()) setTimeout(() => toast('Add an API key to get started (tap 🔑)'), 600);

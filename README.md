@@ -24,6 +24,21 @@ AllDebrid PowerShell tool to your phone. You build the APK yourself in about 10 
   MKV, HEVC or DTS files may not play on the TV. The phone and the TV must be on the same Wi-Fi network.
   Needs Google Play services on the phone.
 
+## v2.6: downloads, zoom, 4K, Chromecast
+
+- **Downloads have their own manager:** Pause, Resume and Stop buttons under every file. Paused downloads keep what was downloaded
+  and continue from there (HTTP Range). If the connection drops they retry by themselves; if the link expired (HTTP 403) the item
+  shows "Retry", which makes a fresh link and continues the SAME partial file. Downloads run in the background (a notification
+  shows the progress), the "parallel downloads" setting is applied by the app itself, and after you close the app unfinished
+  downloads are listed as paused. Files are saved in Downloads/AllDebrid.
+- **Pinch zoom fixed:** small pinch movements were thrown away before; now zoom follows your fingers at once.
+- **4K:** the video size is no longer limited to the phone screen, the player buffers more (up to 160 MB / 2 minutes), HDR display mode is
+  requested, and 4K files are labelled "(4K)". 4K plays with the phone's hardware decoder when it has one; software decoding of 4K can
+  stutter (the app warns you and you can switch back in Options > Decoder).
+- **Chromecast:** the TV always receives the original file (never a lower-quality copy). After connecting, the screen tells you what the
+  Chromecast will do with it: older Chromecast models show 1080p at most and cannot play HEVC; Chromecast Ultra / Google TV can show 4K.
+  On Google TV / Android TV the native receiver is used, which supports more codecs.
+
 ## App features (v2.5)
 
 - **Clipboard detect:** copy a link or magnet, open the app, and it offers to add or generate it (can be switched off in Settings).

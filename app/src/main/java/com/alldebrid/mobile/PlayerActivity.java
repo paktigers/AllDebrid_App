@@ -3,6 +3,7 @@ package com.alldebrid.mobile;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Canvas;
@@ -48,13 +49,17 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.Tracks;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.exoplayer.upstream.DefaultAllocator;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.PlayerView;
@@ -134,7 +139,9 @@ public class PlayerActivity extends AppCompatActivity {
     private TextView subText, zoomHint;
     private Ico lockBtn, unlockBtn;
     private boolean screenLocked = false;
-    private float zoom = 1f, panX = 0f, panY = 0f;
+    private float zoom = 1f, zoomRaw = 1f, panX = 0f, panY = 0f;
+    private int castVideoHeight = 0;
+    private String castVideoMime = "", castAudioMime = "";
     private ScaleGestureDetector scaleDetector;
 
     // ---- subtitles (our own renderer: lets us style them and shift their timing)
@@ -205,6 +212,11 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                getWindow().setColorMode(ActivityInfo.COLOR_MODE_HDR);      // lets HDR / 4K content use the full display
+            } catch (Exception ignored) { }
+        }
         if (Build.VERSION.SDK_INT >= 28) {
             getWindow().getAttributes().layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -361,7 +373,8 @@ public class PlayerActivity extends AppCompatActivity {
         return null;
     }
 
-    private void initPlayer(int start) {
+    /** The playlist exactly as the app sent it: the original files (never a lower-quality copy). */
+    private List<MediaItem> buildItems() {
         List<MediaItem> list = new ArrayList<>();
         for (int i = 0; i < items.length(); i++) {
             JSONObject o = items.optJSONObject(i);
@@ -373,6 +386,11 @@ public class PlayerActivity extends AppCompatActivity {
             if (mime != null) mb.setMimeType(mime);
             list.add(mb.build());
         }
+        return list;
+    }
+
+    private void initPlayer(int start) {
+        List<MediaItem> list = buildItems();
         int startIndex = Math.max(0, Math.min(start, list.size() - 1));
         boolean ask = savedPosition(startIndex) >= RESUME_MIN_MS;
         createPlayer(list, startIndex, C.TIME_UNSET, !ask);
@@ -412,6 +430,14 @@ public class PlayerActivity extends AppCompatActivity {
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
                         && savedPosition(idx) >= RESUME_MIN_MS) {
                     promptResume(idx);
+                }
+            }
+
+            @Override
+            public void onVideoSizeChanged(VideoSize v) {
+                if (owner != player || owner == castPlayer) return;
+                if (v.height >= 2000 && softwareFirst) {
+                    toast("4K with software decoding can stutter. Try Options > Decoder > Hardware first.");
                 }
             }
 
@@ -466,7 +492,23 @@ public class PlayerActivity extends AppCompatActivity {
                 : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         renderers.setEnableDecoderFallback(true);
 
+        // 4K: do not limit the video size to the phone screen, and buffer more (4K files have a very high bitrate)
+        DefaultTrackSelector trackSelector = new DefaultTrackSelector(this);
+        trackSelector.setParameters(trackSelector.buildUponParameters()
+                .setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE)
+                .setViewportSize(Integer.MAX_VALUE, Integer.MAX_VALUE, true)
+                .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(true));
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setAllocator(new DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+                .setBufferDurationsMs(30000, 120000, 2500, 5000)
+                .setTargetBufferBytes(160 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build();
+
         exo = new ExoPlayer.Builder(this, renderers, new DefaultMediaSourceFactory(http))
+                .setTrackSelector(trackSelector)
+                .setLoadControl(loadControl)
                 .setSeekBackIncrementMs(10000)
                 .setSeekForwardIncrementMs(10000)
                 .build();
@@ -528,9 +570,10 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void switchToCast() {
         if (castPlayer == null || player == null || player == castPlayer) return;
-        List<MediaItem> list = snapshot(player);
+        List<MediaItem> list = buildItems();      // the ORIGINAL files, exactly as received (no lower-quality copy)
         int idx = player.getCurrentMediaItemIndex();
         long pos = player.getCurrentPosition();
+        captureCastInfo();
         saveProgress();
         playerView.setPlayer(null);
         if (exo != null) {
@@ -542,17 +585,58 @@ public class PlayerActivity extends AppCompatActivity {
         castPlayer.setMediaItems(list, idx, pos);
         castPlayer.setPlayWhenReady(true);
         castPlayer.prepare();
-        String name = "your TV";
+        String name = "your TV", model = "";
         try {
             CastSession s = castContext.getSessionManager().getCurrentCastSession();
-            if (s != null && s.getCastDevice() != null) name = s.getCastDevice().getFriendlyName();
+            if (s != null && s.getCastDevice() != null) {
+                name = s.getCastDevice().getFriendlyName();
+                model = s.getCastDevice().getModelName() == null ? "" : s.getCastDevice().getModelName();
+            }
         } catch (Exception ignored) { }
-        castLabel.setText("Casting to " + name + "\n\nWorks best with MP4 (H.264/AAC), WebM and HLS.");
+        castLabel.setText("Casting to " + name + (model.isEmpty() ? "" : " (" + model + ")") + "\n\n" + castAdvice(model));
         castLabel.setVisibility(View.VISIBLE);
         setMuted(muted);
         updateTitle();
         refreshButtons();
         showControls();
+    }
+
+    /** Remembers what the current file contains (before the local player is released). */
+    private void captureCastInfo() {
+        castVideoHeight = 0;
+        castVideoMime = "";
+        castAudioMime = "";
+        try {
+            for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+                for (int i = 0; i < g.length; i++) {
+                    if (!g.isTrackSelected(i)) continue;
+                    Format f = g.getTrackFormat(i);
+                    if (g.getType() == C.TRACK_TYPE_VIDEO) {
+                        castVideoHeight = f.height;
+                        castVideoMime = f.sampleMimeType == null ? "" : f.sampleMimeType;
+                    } else if (g.getType() == C.TRACK_TYPE_AUDIO && castAudioMime.isEmpty()) {
+                        castAudioMime = f.sampleMimeType == null ? "" : f.sampleMimeType;
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
+    }
+
+    /** The Chromecast receives the original file and decodes it itself, so its model decides the quality. */
+    private String castAdvice(String model) {
+        String m = model == null ? "" : model.toLowerCase(Locale.ROOT);
+        boolean uhd = m.contains("ultra") || m.contains("google tv") || m.contains("streamer") || m.contains("4k");
+        boolean plain = m.equals("chromecast") || (m.startsWith("chromecast") && !uhd);
+        StringBuilder sb = new StringBuilder("The original file is sent to the TV without any change; the Chromecast itself decodes it.");
+        String info = "";
+        if (castVideoHeight > 0) info = castVideoHeight + "p " + codecName(castVideoMime);
+        if (!castAudioMime.isEmpty()) info += (info.isEmpty() ? "" : " \u00B7 ") + codecName(castAudioMime);
+        if (!info.isEmpty()) sb.append("\nThis file: ").append(info);
+        if (plain && castVideoHeight >= 2000) sb.append("\nThis Chromecast model shows 1080p at most, so a 4K file looks softer on the TV. A Chromecast Ultra / Google TV is needed for 4K.");
+        if (plain && MimeTypes.VIDEO_H265.equals(castVideoMime)) sb.append("\nHEVC (H.265) is not supported by this Chromecast model: use an H.264 file.");
+        if (MimeTypes.AUDIO_DTS.equals(castAudioMime) || "audio/true-hd".equals(castAudioMime)) sb.append("\nDTS / TrueHD audio is not supported by most Chromecasts.");
+        sb.append("\nWorks best with MP4 (H.264/AAC), WebM and HLS.");
+        return sb.toString();
     }
 
     private void switchToLocal() {
@@ -1019,8 +1103,20 @@ public class PlayerActivity extends AppCompatActivity {
             }
 
             @Override
+            public void onScaleEnd(ScaleGestureDetector d) {
+                if (zoom < 1.05f) {                 // snap back to normal only when the fingers are lifted
+                    zoom = 1f;
+                    zoomRaw = 1f;
+                    panX = 0f;
+                    panY = 0f;
+                    applyZoom(false);
+                }
+            }
+
+            @Override
             public boolean onScale(ScaleGestureDetector d) {
-                zoom = Math.max(1f, Math.min(5f, zoom * d.getScaleFactor()));
+                zoomRaw = Math.max(0.85f, Math.min(5f, zoomRaw * d.getScaleFactor()));   // keeps small steps (they used to be thrown away)
+                zoom = Math.max(1f, zoomRaw);
                 panX += d.getFocusX() - lastFx;
                 panY += d.getFocusY() - lastFy;
                 lastFx = d.getFocusX();
@@ -1033,6 +1129,12 @@ public class PlayerActivity extends AppCompatActivity {
             if (screenLocked) {                         // screen lock: ignore everything, a tap shows the unlock icon
                 if (ev.getActionMasked() == MotionEvent.ACTION_UP) showUnlockHint();
                 return true;
+            }
+            if (ev.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {   // a second finger: cancel any swipe in progress
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                gd.onTouchEvent(cancel);
+                cancel.recycle();
             }
             scaleDetector.onTouchEvent(ev);
             if (scaleDetector.isInProgress() || ev.getPointerCount() > 1) {
@@ -1051,8 +1153,7 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void applyZoom(boolean hint) {
-        if (zoom < 1.04f) {
-            zoom = 1f;
+        if (zoom <= 1f) {
             panX = 0f;
             panY = 0f;
         }
@@ -1447,6 +1548,7 @@ public class PlayerActivity extends AppCompatActivity {
             else if (which == 4) showDecoder();
             else if (which == 5) {
                 zoom = 1f;
+                zoomRaw = 1f;
                 panX = 0f;
                 panY = 0f;
                 applyZoom(false);
@@ -1494,7 +1596,7 @@ public class PlayerActivity extends AppCompatActivity {
         List<String> parts = new ArrayList<>();
         String codec = codecName(f.sampleMimeType);
         if (!codec.isEmpty()) parts.add(codec);
-        if (f.width > 0 && f.height > 0) parts.add(f.width + "x" + f.height);
+        if (f.width > 0 && f.height > 0) parts.add(f.width + "x" + f.height + (f.height >= 2000 || f.width >= 3800 ? " (4K)" : ""));
         if (f.frameRate > 0) parts.add(String.format(Locale.US, "%.2f fps", f.frameRate));
         String br = bitrateText(f.bitrate > 0 ? f.bitrate : f.averageBitrate);
         if (br != null) parts.add(br);
@@ -2061,7 +2163,7 @@ public class PlayerActivity extends AppCompatActivity {
                 final Tracks.Group gg = g;
                 final int ii = i;
                 Format f = g.getTrackFormat(i);
-                String l = (f.height > 0 ? f.height + "p" : "Video " + (i + 1));
+                String l = (f.height > 0 ? f.height + "p" + (f.height >= 2000 ? " (4K)" : "") : "Video " + (i + 1));
                 if (f.bitrate > 0) l += " \u00B7 " + String.format(Locale.US, "%.1f Mbps", f.bitrate / 1000000.0);
                 if (g.isTrackSelected(i)) checked = labels.size();
                 labels.add(l);
