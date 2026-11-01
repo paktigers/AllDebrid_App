@@ -1,3 +1,5 @@
+<img width="2400" height="1700" alt="hero" src="https://github.com/user-attachments/assets/ba0236e5-ffdf-4cff-8765-ba7e3132b490" />
+
 # AllDebrid Android App: How to build the APK
 
 **Updating the app without uninstalling or recreating the repository: read `UPDATING.md` first.**
