@@ -14,7 +14,7 @@ android {
         // Every GitHub build gets a higher number, so each build can be installed over the previous one.
         def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInteger()
         versionCode 100 + runNumber
-        versionName "2.4." + runNumber
+        versionName "2.5." + runNumber
 
         // The app checks this repository for new releases ("owner/name"); filled in automatically on GitHub.
         buildConfigField "String", "UPDATE_REPO", "\"" + (System.getenv("GITHUB_REPOSITORY") ?: "") + "\""

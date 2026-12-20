@@ -1,141 +1,135 @@
-<img width="2400" height="1700" alt="hero" src="https://github.com/user-attachments/assets/ba0236e5-ffdf-4cff-8765-ba7e3132b490" />
+<p align="center">
+  <img src="docs/hero.png" alt="AllDebrid Mobile: links, torrents, downloads and a 4K player" width="100%">
+</p>
 
-# AllDebrid Android App: How to build the APK
+<h1 align="center">AllDebrid Mobile</h1>
 
-**Updating the app without uninstalling or recreating the repository: read `UPDATING.md` first.**
+<p align="center">
+  <b>Premium links, torrents and a 4K player for Android.</b><br>
+  An unofficial Android app for your <a href="https://alldebrid.com">AllDebrid</a> account: generate links in bulk, manage torrents,
+  download with pause / resume, and stream with a built-in player.
+</p>
 
-An Android app (WebView interface + native bridge + built-in ExoPlayer video player) that brings the
-AllDebrid PowerShell tool to your phone. You build the APK yourself in about 10 minutes.
+<p align="center">
+  <a href="../../releases/latest"><img alt="Download the latest APK" src="https://img.shields.io/badge/Download-latest%20APK-7c6cff?style=for-the-badge&logo=android&logoColor=white"></a>
+</p>
 
-## Player controls (v2.3)
+<p align="center">
+  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white">
+  <img alt="Player: Media3 ExoPlayer" src="https://img.shields.io/badge/player-Media3%20ExoPlayer-22d3ee">
+  <img alt="Decoders: FFmpeg" src="https://img.shields.io/badge/decoders-FFmpeg-4c8ef7">
+  <img alt="Chromecast" src="https://img.shields.io/badge/Chromecast-supported-fbbf24">
+  <img alt="Theme: dark and light" src="https://img.shields.io/badge/theme-dark%20%26%20light-7c6cff">
+</p>
 
-- **Double-tap** the right side of the screen = +10 seconds, the left side = -10 seconds.
-- **Swipe up / down on the right half** = volume slider. **On the left half** = brightness slider.
-- **Mute button**, **aspect ratio** (Fit, Fill, Zoom, 16:9, 4:3, 21:9).
-- **Options menu (three dots):** **Media info** (file name, size, duration, container, video / audio / subtitle details,
-  decoder mode), playback speed, decoder choice and "open in another player".
-- All player icons are drawn by the app itself, so they look the same on every phone (no emoji).
-- **Pinch to zoom** the picture (up to 5x, drag with two fingers to move it). **Reset zoom** is in the Options menu.
-- **Screen lock:** the lock icon in the bottom bar ignores all touches; tap the screen and press the unlock icon to unlock.
-- **Subtitle style:** size, colour, background and edge. **Subtitle delay:** shift subtitles later or earlier in 0.1 s steps
-  (earlier works for loaded subtitle files; embedded subtitles can only be delayed). Loads .srt, .vtt and .ass files with a
-  choice of file encoding (Arabic / Urdu, Western, Cyrillic).
-- **Resume:** the player remembers how much you watched and asks "Resume from 12:34" or "Start over".
-- **Chromecast:** tap the cast icon in the top bar, pick your TV, and the video plays on the TV (the TV
-  downloads the video directly from AllDebrid). Chromecast supports MP4 (H.264/AAC), WebM and HLS best;
-  MKV, HEVC or DTS files may not play on the TV. The phone and the TV must be on the same Wi-Fi network.
-  Needs Google Play services on the phone.
+---
 
-## v2.6: downloads, zoom, 4K, Chromecast
+## Screenshots
 
-- **Downloads have their own manager:** Pause, Resume and Stop buttons under every file. Paused downloads keep what was downloaded
-  and continue from there (HTTP Range). If the connection drops they retry by themselves; if the link expired (HTTP 403) the item
-  shows "Retry", which makes a fresh link and continues the SAME partial file. Downloads run in the background (a notification
-  shows the progress), the "parallel downloads" setting is applied by the app itself, and after you close the app unfinished
-  downloads are listed as paused. Files are saved in Downloads/AllDebrid.
-- **Pinch zoom fixed:** small pinch movements were thrown away before; now zoom follows your fingers at once.
-- **4K:** the video size is no longer limited to the phone screen, the player buffers more (up to 160 MB / 2 minutes), HDR display mode is
-  requested, and 4K files are labelled "(4K)". 4K plays with the phone's hardware decoder when it has one; software decoding of 4K can
-  stutter (the app warns you and you can switch back in Options > Decoder).
-- **Chromecast:** the TV always receives the original file (never a lower-quality copy). After connecting, the screen tells you what the
-  Chromecast will do with it: older Chromecast models show 1080p at most and cannot play HEVC; Chromecast Ultra / Google TV can show 4K.
-  On Google TV / Android TV the native receiver is used, which supports more codecs.
+<table>
+  <tr>
+    <td align="center"><img src="docs/screens/01_generate.png" width="200"><br><sub><b>Paste &amp; generate</b></sub></td>
+    <td align="center"><img src="docs/screens/02_results.png" width="200"><br><sub><b>Tap for actions</b></sub></td>
+    <td align="center"><img src="docs/screens/03_torrents.png" width="200"><br><sub><b>Torrent manager</b></sub></td>
+    <td align="center"><img src="docs/screens/04_downloads.png" width="200"><br><sub><b>Pause, resume, stop</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screens/05_history.png" width="200"><br><sub><b>History</b></sub></td>
+    <td align="center"><img src="docs/screens/07_usage.png" width="200"><br><sub><b>Usage &amp; quota</b></sub></td>
+    <td align="center"><img src="docs/screens/08_settings.png" width="200"><br><sub><b>Settings, app lock, updates</b></sub></td>
+    <td align="center"><img src="docs/screens/light_03_torrents.png" width="200"><br><sub><b>Light theme</b></sub></td>
+  </tr>
+</table>
 
-## App features (v2.5)
+<p align="center">
+  <img src="docs/screens/09_player_illustration.png" width="640"><br>
+  <sub>The built-in player (illustration of the controls).</sub>
+</p>
 
-- **Clipboard detect:** copy a link or magnet, open the app, and it offers to add or generate it (can be switched off in Settings).
-- **.torrent files:** open a .torrent file from your file manager or browser (or Share it) and the app takes it directly.
-- **Usage & quota** (More menu): premium days left, quota bars for every limited host, and a 14-day graph of the links you generated.
-  AllDebrid does not publish a traffic history, so the graph is built from your own history in the app.
-- **App lock** (Settings): protect the app with your phone's lock (fingerprint, face, PIN or pattern) or an app PIN. It locks when the app
-  opens and after 30 seconds in the background, hides the app in the recent-apps list, and blocks screenshots while it is on.
-- **Torrent filters fixed:** All / Ready / Active / Error respond reliably (answers can no longer overwrite each other and the
-  list is no longer redrawn under your finger).
+## Features
 
-## What's new in v2
+**Links and torrents**
+- Paste hoster links and magnets in one box (or pick a `.txt` / `.torrent` file); the app recognises each type.
+- **Bulk generate** with password support, a **link check** that tells dead from alive without using quota, and a clear list of unsupported hosts.
+- **Clipboard detect:** copy a link, open the app, and it offers to generate it.
+- Open `.torrent` files and `magnet:` links straight from your file manager or browser, or share links to the app.
+- **Torrent manager:** filters (All / Ready / Active / Error) with counts, choose only some files, restart, delete, live progress, speed and seeders.
 
-- **Tap-to-open menus** (no checkboxes by default): tap a torrent, a generated link or a history entry and
-  its actions open right under it (Download, Choose files, Stream, Show links, Copy, Share, Restart, Delete...).
-  "Select multiple" is still available for bulk actions.
-- **Built-in streaming player** for premium links and torrent files: play/pause, previous/next,
-  -10s / +10s, seek bar, subtitles (embedded tracks or your own .srt/.vtt/.ass file), audio track,
-  quality, playback speed and decoder choice. A button opens the video in VLC / MX Player if a format is not supported.
-- **AllDebrid logo** as the app icon and inside the app.
-- Fixes: "Stop waiting" on torrents now opens the Torrents tab and keeps watching the torrent; the
-  Torrents filters no longer blank the list; errors are shown on screen and in Help > Error log.
+**Downloads**
+- Own download manager with **Pause, Resume and Stop** under every file, parallel downloads and automatic retry.
+- Keeps running in the background with a progress notification; unfinished downloads wait as *paused* after you close the app.
+- When a direct link expires, **Retry** makes a fresh one and continues the same partly downloaded file.
 
-## Method A: GitHub (easiest, nothing to install)
+**Built-in player**
+- **4K / HDR**, hardware decoding first, with **FFmpeg software decoders** (DTS, AC3, E-AC3, TrueHD, HEVC, VP9, ...) as an automatic fallback.
+- Subtitles: embedded tracks or your own `.srt` / `.vtt` / `.ass`, with **style** (size, colour, background, edge) and **delay**.
+- Audio track, quality and aspect-ratio pickers, playback speed, media info, **resume** where you stopped.
+- **Chromecast:** the original file is sent to your TV, and the app tells you what your Chromecast model will do with it.
 
-1. Create a free account on https://github.com and log in.
-2. Tap "+" > **New repository**, pick a name (e.g. `alldebrid-app`), then **Create repository**.
-3. Extract this zip. In the repository choose **uploading an existing file** and drag in
-   **everything inside the AllDebridApp folder** (`app`, `.github`, `build.gradle`, `settings.gradle`,
-   `gradle.properties`, `.gitignore`). The `.github` folder must be uploaded too (it holds the build workflow).
-   If hidden folders can't be dragged in, use **Add file > Create new file**, type
-   `.github/workflows/build-apk.yml` as the name and paste the contents of that file.
-4. Tap **Commit changes**.
-5. Open the **Actions** tab. "Build APK" runs for about 3 to 6 minutes
-   (if it doesn't start, open it and tap **Run workflow**).
-6. When it shows a green tick, open the run and download **AllDebrid-APK** under **Artifacts**
-   (a zip that contains `app-debug.apk`).
-7. Send the APK to your phone and install it.
+**More**
+- **History** of generated links and torrents with copy, share, CSV export and re-download.
+- **Usage & quota:** premium days left, host quotas and a 14-day graph.
+- **App lock** with your phone's lock (fingerprint, face, PIN, pattern) or an app PIN.
+- Multiple API keys and browser PIN login, dark and light theme.
+- **In-app updates** that install over the old app, with the release notes shown before you update.
 
-## Method B: Android Studio
+## Player controls
 
-1. Install Android Studio: https://developer.android.com/studio
-2. **Open** the `AllDebridApp` folder and wait for Gradle sync to finish.
-3. **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
-4. The APK is at `app/build/outputs/apk/debug/app-debug.apk`.
+| Gesture / button | Action |
+|---|---|
+| Double-tap right / left side | +10 s / -10 s |
+| Swipe up or down on the right half | Volume |
+| Swipe up or down on the left half | Brightness |
+| Pinch with two fingers | Zoom (up to 5x) |
+| Lock icon (bottom bar) | Ignore all touches; tap the screen and press the unlock icon to unlock |
+| Mute icon, `Aspect`, `CC`, `Audio`, `Quality` | Mute, aspect ratio, subtitles, audio track, quality |
+| `...` menu | Media info, subtitle style, subtitle delay, speed, decoder, reset zoom, open in another player |
+| Cast icon | Play on your TV |
 
-## Installing
+## Install
 
-1. **Uninstall the old version first.** Debug APKs built on GitHub are signed with a different key each
-   time, so Android will not install the new one over the old one. (Your saved API keys and history are
-   stored inside the app, so add your key again after installing.)
-2. Tap `app-debug.apk`, allow "Install unknown apps" if asked, and tap **Install anyway** if Play Protect warns.
-3. Open the app and add your API key (key button at the top, or More > Account), or use **Browser PIN login**.
+1. Open the **[Releases](../../releases)** page and download `AllDebrid.apk` from the newest release.
+2. Open the file. If Android asks, allow **Install unknown apps** for your browser or file manager.
+3. Start the app and add your API key: tap the key button, then **Add API key** (get it at <https://alldebrid.com/apikeys>) or use **Browser PIN login**.
+4. You need an AllDebrid **premium** account.
 
-## Build requirements
+### Updating
 
-The project uses Android Gradle Plugin 8.7.3, Gradle 8.9 (set in the GitHub workflow), compileSdk 35 and Media3 1.7.1.
-Android Studio users need a recent version (Ladybug or newer).
+Open the app: it checks for new releases by itself (or use **Settings > Check for updates**). The update window shows what changed;
+tap **Download & install**. Your keys, history and settings stay.
 
-## Using the app
+## For maintainers
 
-- **Generate:** paste hoster links and magnets in one box (or pick a .txt / .torrent file). Tap **Generate**.
-  In the results, **tap a file** for Download / Stream / Direct link / Original link / Share, or use the buttons
-  on top for "Download all", "Play videos" and "Copy all links".
-- **Torrents:** tap a torrent for Download all, Choose files, Stream, Show links, Restart, Delete.
-  Torrents that are still downloading on the AllDebrid server show live progress, speed and seeders.
-- **Stop waiting:** if a torrent is not cached, AllDebrid downloads it on its own servers first. You can tap
-  **Stop waiting** at any time; it keeps downloading and you will be notified (red dot on the Torrents tab) when ready.
-- **History:** separate lists for hoster links and torrents, with the same tap menu.
-- **Player controls:** tap the screen to show or hide the controls. Top bar: **CC** (subtitles, including
-  "Load subtitle file"), **Audio**, **Quality**, **Speed**, and **↗** (open in another player).
-- **Downloads:** run through Android's Download Manager (notifications, automatic resume).
-  Files are saved in `Downloads/AllDebrid/`.
+- Every build is published as a GitHub Release with notes taken from [`RELEASE_NOTES.md`](RELEASE_NOTES.md) plus the list of commits.
+  Edit that file before each release; [`CHANGELOG.md`](CHANGELOG.md) keeps the history.
+- Changing only documentation (`docs/`, any `.md` file) does **not** start a build.
+- Signing key, secrets and the update flow: [`docs/UPDATING.md`](docs/UPDATING.md).
+- Building the APK yourself (GitHub Actions or Android Studio): [`docs/BUILD.md`](docs/BUILD.md).
 
-## About quality, subtitles and audio
+## Troubleshooting
 
-- **Subtitles / audio:** all tracks embedded in the file (for example in MKV) are listed. You can also load
-  an external subtitle file.
-- **Quality:** AllDebrid does not transcode ordinary files or torrents, so those have one quality (the original).
-  When a link offers several qualities (for example streaming sites), they are listed under Quality.
-- **Audio and video decoders:** the player includes FFmpeg software decoders (NextLib), so audio such as DTS,
-  DTS-HD, AC3, E-AC3 (Dolby Digital Plus), TrueHD, FLAC, ALAC, Opus, Vorbis, MP3 and AAC, and video such as
-  H.264, HEVC (H.265, including 10-bit), VP8 and VP9 can be decoded even when your phone has no hardware decoder.
-- **Automatic fallback:** by default the phone's hardware decoders are used first (smooth and battery friendly).
-  If a decoder error happens (for example "Decoding failed"), the player automatically switches to software
-  decoding and continues from the same position.
-- **Decoder button:** in the player's top bar you can switch manually between "Hardware first" and
-  "Software first". Software decoding of very high resolutions (4K HEVC) can stutter on weaker phones and uses
-  more battery; if so, switch back to Hardware first, or use the **↗** button to open the video in VLC / MX Player.
-- **Size and license:** the FFmpeg decoders add roughly 15 to 25 MB to the APK. They are GPL-3.0 licensed: fine
-  for your own use, but if you share the APK publicly you must follow the GPL terms.
+| Problem | What to do |
+|---|---|
+| *Decoding failed* / no picture or sound | The player switches to software decoding by itself. You can also use `...` > **Decoder** > *Software first*, or **Open in another player**. |
+| 4K stutters | Use `...` > **Decoder** > *Hardware first*. Software decoding of 4K needs a fast phone. |
+| TV looks softer than the phone | The Chromecast decodes the file itself. Older models show 1080p at most and cannot play HEVC; a Chromecast Ultra or Google TV is needed for 4K. |
+| Link says *expired* | Press **Retry** under the download: it makes a fresh link and continues. |
+| Forgot the app PIN | Use *Unlock with phone lock* on the lock screen (if you enabled it); otherwise clear the app data. |
 
-## Good to know
+## Privacy and permissions
 
-- Your API key is stored inside the app on your phone. Do not share it with anyone.
-- Direct links expire after a while; the app creates a fresh one when you download or play from History.
-- No speed limit, auto-extract or aria2 export on Android (these exist only in the PowerShell script).
-- This is a debug APK. If the build fails, check the Actions error log (or Android Studio's message).
+- Your API key stays on your phone. The app talks only to AllDebrid, GitHub (update check) and Google Cast. There are no analytics or ads.
+- Permissions: Internet; notifications and a foreground service (download progress); *Install unknown apps* (only for updates); storage on Android 9 and older.
+
+## Built with
+
+Android (Java, WebView interface), [Media3 / ExoPlayer](https://developer.android.com/media/media3), [NextLib](https://github.com/anilbeesetti/nextlib) (FFmpeg decoders), Google Cast, the [AllDebrid API](https://docs.alldebrid.com).
+
+## Disclaimer
+
+This is an **unofficial** app. It is not affiliated with, endorsed by or sponsored by AllDebrid. The AllDebrid name and logo belong to their owners.
+Use it only for content you have the right to access.
+
+## License
+
+Add a `LICENSE` file before sharing builds publicly. The bundled FFmpeg decoders are licensed under the GPL-3.0, so GPL-3.0 is the safe choice for this project.
